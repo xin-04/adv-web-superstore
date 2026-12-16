@@ -1,0 +1,42 @@
+{% extends "./base.html" %}
+{% load django_bootstrap5 %}
+
+{% block content %}
+<h2>Customer Directory</h2>
+<table id="customers-table">
+    <thead>
+        <tr>
+            <th>Customer ID</th>
+            <th>Customer Name</th>
+            <th>Segment</th>
+        </tr>
+    </thead>
+    <tbody id="customers-body"></tbody>
+</table>
+<p id="empty-message" style="display: none;">No customers are available at the moment.</p>
+
+<script>
+    fetch("{% url 'customer-list' %}")
+        .then(response => response.json())
+        .then(data => {
+            const customers = Array.isArray(data) ? data : data.results;
+            const tbody = document.getElementById("customers-body");
+
+            if (!customers || customers.length === 0) {
+                document.getElementById("customers-table").style.display = "none";
+                document.getElementById("empty-message").style.display = "block";
+                return;
+            }
+
+            customers.forEach(customer => {
+                tbody.innerHTML += `
+                        <tr>
+                            <td>${customer.customerId}</td>
+                            <td>${customer.customerName}</td>
+                            <td>${customer.segment}</td>
+                        </tr>
+                    `;
+            });
+        });
+</script>
+{% endblock %}
