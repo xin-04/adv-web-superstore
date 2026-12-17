@@ -1,9 +1,5 @@
 from rest_framework import serializers
-<<<<<<< HEAD
 from .models import Customer, Location, Product, Order, OrderItem
-=======
-from .models import Customer, Location
->>>>>>> 78390f8e79b0ce7539bfc6017594c2629fe3de90
 
 class CustomerSerializer(serializers.ModelSerializer):
     class Meta:
