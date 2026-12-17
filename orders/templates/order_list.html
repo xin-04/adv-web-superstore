@@ -1,0 +1,62 @@
+{% extends "./base.html" %}
+{% load django_bootstrap5 %}
+
+{% block content %}
+<h2>Orders</h2>
+<table id="orders-table">
+    <thead>
+        <tr>
+            <th>Order ID</th>
+            <th>Order Date</th>
+            <th>Ship Date</th>
+            <th>Ship Mode</th>
+            <th>Customer</th>
+            <th>Location</th>
+        </tr>
+    </thead>
+    <tbody id="orders-body"></tbody>
+</table>
+<p id="empty-message" style="display: none;">No orders are available at the moment.</p>
+<div id="pager" style="display: none;">
+    <button id="prev-btn" type="button">Previous</button>
+    <span id="page-info"></span>
+    <button id="next-btn" type="button">Next</button>
+</div>
+
+<script>
+    const url = "{% url 'order-list' %}";
+    let page = Math.max(1, parseInt(new URLSearchParams(location.search).get("page") || "1", 10));
+
+    function load(p) {
+        page = Math.max(1, p);
+        fetch(`${url}?page=${page}`)
+            .then(r => r.json())
+            .then(data => {
+                const rows = Array.isArray(data) ? data : (data.results || []);
+                const tbody = document.getElementById("orders-body");
+                tbody.innerHTML = "";
+                document.getElementById("orders-table").style.display = rows.length ? "" : "none";
+                document.getElementById("empty-message").style.display = rows.length ? "none" : "block";
+                rows.forEach(o => {
+                    const cust = o.customer_name ?? o.customer;
+                    const loc = o.location_label ?? o.location;
+                    tbody.innerHTML += `<tr><td>${o.order_id}</td><td>${o.order_date}</td><td>${o.ship_date}</td><td>${o.ship_mode}</td><td>${cust}</td><td>${loc}</td></tr>`;
+                });
+                const pager = document.getElementById("pager");
+                if (!Array.isArray(data) && ("next" in data || "previous" in data)) {
+                    const total = data.count ? Math.ceil(data.count / 10) : null;
+                    document.getElementById("page-info").textContent = total ? ` Page ${page} of ${total} ` : ` Page ${page} `;
+                    document.getElementById("prev-btn").disabled = !data.previous;
+                    document.getElementById("next-btn").disabled = !data.next;
+                    pager.style.display = rows.length ? "block" : "none";
+                } else {
+                    pager.style.display = "none";
+                }
+            });
+    }
+
+    document.getElementById("prev-btn").onclick = () => load(page - 1);
+    document.getElementById("next-btn").onclick = () => load(page + 1);
+    load(page);
+</script>
+{% endblock %}

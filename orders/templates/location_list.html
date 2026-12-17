@@ -1,0 +1,59 @@
+{% extends "./base.html" %}
+{% load django_bootstrap5 %}
+
+{% block content %}
+<h2>Location Directory</h2>
+<table id="locations-table">
+    <thead>
+        <tr>
+            <th>Country</th>
+            <th>City</th>
+            <th>State</th>
+            <th>Postal Code</th>
+            <th>Region</th>
+        </tr>
+    </thead>
+    <tbody id="locations-body"></tbody>
+</table>
+<p id="empty-message" style="display: none;">No locations are available at the moment.</p>
+<div id="pager" style="display: none;">
+    <button id="prev-btn" type="button">Previous</button>
+    <span id="page-info"></span>
+    <button id="next-btn" type="button">Next</button>
+</div>
+
+<script>
+    const url = "{% url 'location-list' %}";
+    let page = Math.max(1, parseInt(new URLSearchParams(location.search).get("page") || "1", 10));
+
+    function load(p) {
+        page = Math.max(1, p);
+        fetch(`${url}?page=${page}`)
+            .then(r => r.json())
+            .then(data => {
+                const rows = Array.isArray(data) ? data : (data.results || []);
+                const tbody = document.getElementById("locations-body");
+                tbody.innerHTML = "";
+                document.getElementById("locations-table").style.display = rows.length ? "" : "none";
+                document.getElementById("empty-message").style.display = rows.length ? "none" : "block";
+                rows.forEach(l => {
+                    tbody.innerHTML += `<tr><td>${l.country}</td><td>${l.city}</td><td>${l.state}</td><td>${l.postal_code}</td><td>${l.region}</td></tr>`;
+                });
+                const pager = document.getElementById("pager");
+                if (!Array.isArray(data) && ("next" in data || "previous" in data)) {
+                    const total = data.count ? Math.ceil(data.count / 10) : null;
+                    document.getElementById("page-info").textContent = total ? ` Page ${page} of ${total} ` : ` Page ${page} `;
+                    document.getElementById("prev-btn").disabled = !data.previous;
+                    document.getElementById("next-btn").disabled = !data.next;
+                    pager.style.display = rows.length ? "block" : "none";
+                } else {
+                    pager.style.display = "none";
+                }
+            });
+    }
+
+    document.getElementById("prev-btn").onclick = () => load(page - 1);
+    document.getElementById("next-btn").onclick = () => load(page + 1);
+    load(page);
+</script>
+{% endblock %}

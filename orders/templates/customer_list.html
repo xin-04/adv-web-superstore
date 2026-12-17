@@ -14,29 +14,44 @@
     <tbody id="customers-body"></tbody>
 </table>
 <p id="empty-message" style="display: none;">No customers are available at the moment.</p>
+<div id="pager" style="display: none;">
+    <button id="prev-btn" type="button">Previous</button>
+    <span id="page-info"></span>
+    <button id="next-btn" type="button">Next</button>
+</div>
 
 <script>
-    fetch("{% url 'customer-list' %}")
-        .then(response => response.json())
-        .then(data => {
-            const customers = Array.isArray(data) ? data : data.results;
-            const tbody = document.getElementById("customers-body");
+    const url = "{% url 'customer-list' %}";
+    let page = Math.max(1, parseInt(new URLSearchParams(location.search).get("page") || "1", 10));
 
-            if (!customers || customers.length === 0) {
-                document.getElementById("customers-table").style.display = "none";
-                document.getElementById("empty-message").style.display = "block";
-                return;
-            }
-
-            customers.forEach(customer => {
-                tbody.innerHTML += `
-                        <tr>
-                            <td>${customer.customerId}</td>
-                            <td>${customer.customerName}</td>
-                            <td>${customer.segment}</td>
-                        </tr>
-                    `;
+    function load(p) {
+        page = Math.max(1, p);
+        fetch(`${url}?page=${page}`)
+            .then(r => r.json())
+            .then(data => {
+                const rows = Array.isArray(data) ? data : (data.results || []);
+                const tbody = document.getElementById("customers-body");
+                tbody.innerHTML = "";
+                document.getElementById("customers-table").style.display = rows.length ? "" : "none";
+                document.getElementById("empty-message").style.display = rows.length ? "none" : "block";
+                rows.forEach(c => {
+                    tbody.innerHTML += `<tr><td>${c.customer_id}</td><td>${c.customer_name}</td><td>${c.segment}</td></tr>`;
+                });
+                const pager = document.getElementById("pager");
+                if (!Array.isArray(data) && ("next" in data || "previous" in data)) {
+                    const total = data.count ? Math.ceil(data.count / 10) : null;
+                    document.getElementById("page-info").textContent = total ? ` Page ${page} of ${total} ` : ` Page ${page} `;
+                    document.getElementById("prev-btn").disabled = !data.previous;
+                    document.getElementById("next-btn").disabled = !data.next;
+                    pager.style.display = rows.length ? "block" : "none";
+                } else {
+                    pager.style.display = "none";
+                }
             });
-        });
+    }
+
+    document.getElementById("prev-btn").onclick = () => load(page - 1);
+    document.getElementById("next-btn").onclick = () => load(page + 1);
+    load(page);
 </script>
 {% endblock %}

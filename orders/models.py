@@ -1,3 +1,4 @@
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 # ['Row ID', 'Order ID', 'Order Date', 'Ship Date', 'Ship Mode', 
@@ -12,12 +13,12 @@ class Customer(models.Model):
         CORPORATE = "Corporate"
         HOME_OFFICE = "Home Office"
 
-    customerId = models.CharField(max_length=20, unique=True, db_index=True)
-    customerName = models.CharField(max_length=200, null=False, blank=False)
+    customer_id = models.CharField(max_length=20, unique=True)
+    customer_name = models.CharField(max_length=200, null=False, blank=False)
     segment = models.CharField(max_length=40, choices=Segment, default=Segment.CONSUMER)
 
     def __str__(self):
-        return self.customerName
+        return self.customer_name
 
 class Location(models.Model):
     class Region(models.TextChoices):
@@ -40,6 +41,9 @@ class Location(models.Model):
             )
         ]
 
+    def __str__(self):
+        return f'{self.city}, {self.state} {self.postal_code}'
+
 class Product(models.Model):
     class Category(models.TextChoices):
         FURNITURE = 'Furniture'
@@ -51,37 +55,82 @@ class Product(models.Model):
     sub_category = models.CharField(max_length=100)
     product_name = models.CharField(max_length=200, null=False, blank=False)
 
-class OrderItem(models.Model):
-    class ShipMode(models.TextChoices):
-        SECOND_CLASS = 'Second Class'
-        STANDARD_CLASS = 'Standard Class'
-        FIRST_CLASS = 'First Class'
-        SAME_DAY = 'Same Day'
+    class Meta:
+        constraints=[
+            models.UniqueConstraint(
+                fields=['product_id','product_name'],
+                name='unique_product'
+            )
+        ]
 
-    # Keeping the source row number so i can trace back to the CSV
-    row_id = models.IntegerField(unique=True)
-    order_id = models.CharField(max_length=20, db_index=True)
+    def __str__(self):
+        return self.product_name
+
+class Order(models.Model):
+    class ShipMode(models.TextChoices):
+            SECOND_CLASS = 'Second Class'
+            STANDARD_CLASS = 'Standard Class'
+            FIRST_CLASS = 'First Class'
+            SAME_DAY = 'Same Day'
+    
+    order_id = models.CharField(unique=True)
     order_date = models.DateField(null=False, blank=False)
     ship_date = models.DateField(null=False, blank=False)
     ship_mode = models.CharField(max_length=40, choices=ShipMode, default=ShipMode.FIRST_CLASS)
-    
-    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="order_items")
-    location = models.ForeignKey(Location, on_delete=models.CASCADE, related_name="order_items")
-    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="order_items")
 
-    sales = models.DecimalField(max_digits=10, decimal_places=2)
-    quantity = models.PositiveIntegerField()
-    discount = models.DecimalField(max_digits=5, decimal_places=4)
-    profit = models.DecimalField(max_digits=10, decimal_places=4)
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="order")
+    location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name="order")
 
-class OrderItemAttribute(models.Model):
-    key = models.CharField(max_length=100)
-    value = models.CharField(max_length=200)
-    orderItem = models.ManyToManyField(OrderItem, through='OrderItemAttributeLink')
+    class Meta:
+        constraints=[
+            models.CheckConstraint(
+                condition=models.Q(ship_date__gte=models.F('order_date')),
+                name='ship_date_not_before_order_date'
+            )
+        ]
 
     def __str__(self):
-        return self.key + ":" + self.value
+        return self.order_id
 
-class OrderItemAttributeLink(models.Model):
-    orderItem = models.ForeignKey(OrderItem, on_delete=models.DO_NOTHING)
-    attribute = models.ForeignKey(OrderItemAttribute, on_delete=models.DO_NOTHING)
+class OrderItem(models.Model):
+    # Keeping the source row number so i can trace back to the CSV
+    row_id = models.IntegerField(unique=True)
+
+    # Delete an Order will also remove the OrderItem
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='items')
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="order_items")
+
+    sales = models.DecimalField(max_digits=10, decimal_places=4)
+    quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    discount = models.DecimalField(
+        max_digits=5, 
+        decimal_places=4,
+        validators=[MinValueValidator(0), MaxValueValidator(1)])
+    profit = models.DecimalField(max_digits=10, decimal_places=4)
+
+    class Meta:
+        constraints=[
+            models.CheckConstraint(
+                condition=models.Q(discount__gte=0.0) & models.Q(discount__lte=1.0),
+                name='discount_between_0_and_1'
+            ),
+            models.CheckConstraint(
+                condition=models.Q(quantity__gte=1),
+                name='quantity_at_least_1'
+            )
+        ]
+
+    def __str__(self):
+        return f'{self.order} (row {self.row_id})'
+
+# class OrderItemAttribute(models.Model):
+#     key = models.CharField(max_length=100)
+#     value = models.CharField(max_length=200)
+#     orderItem = models.ManyToManyField(OrderItem, through='OrderItemAttributeLink')
+
+#     def __str__(self):
+#         return self.key + ":" + self.value
+
+# class OrderItemAttributeLink(models.Model):
+#     orderItem = models.ForeignKey(OrderItem, on_delete=models.DO_NOTHING)
+#     attribute = models.ForeignKey(OrderItemAttribute, on_delete=models.DO_NOTHING)

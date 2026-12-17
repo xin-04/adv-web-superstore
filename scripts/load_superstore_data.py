@@ -6,10 +6,11 @@ from datetime import datetime
 from decimal import Decimal
 
 from django.db import transaction
+from pathlib import Path
 
-PROJECT_ROOT = 'C:/Users/Xin_A/OneDrive/Desktop/school/DEGREE/YEAR 3/SEM 1/CM3035 Advanced Web Development/code/midterm/superstore'
-if PROJECT_ROOT not in sys.path:
-    sys.path.append(PROJECT_ROOT)
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.append(str(PROJECT_ROOT))
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'superstore.settings')
 import django
@@ -18,9 +19,8 @@ django.setup()
 from orders.models import (
     Customer,
     Location,
+    Order,
     OrderItem,
-    OrderItemAttribute,
-    OrderItemAttributeLink,
     Product,
 )
 
@@ -35,7 +35,7 @@ data_file = os.path.join(PROJECT_ROOT, 'scripts/superstore.csv')
 
 def parse_date(date_str: str):
     cleaned = date_str.strip()
-    for fmt in ("%m/%d/%Y", "%Y-%m-%d", "%d/%m/%Y"):
+    for fmt in ("%m/%d/%Y",):
         try:
             return datetime.strptime(cleaned, fmt).date()
         except ValueError:
@@ -71,7 +71,9 @@ def load_csv_data(csv_path: str):
             city = row[9].strip()
             state = row[10].strip()
             postal_code = row[11].strip()
-            region = row[12].strip()
+
+            # Pads leading zero
+            region = row[12].strip().zfill(5)
 
             product_id = row[13].strip()
             category = row[14].strip()
@@ -110,9 +112,7 @@ def load_csv_data(csv_path: str):
         
 # Delete existing records in dependency order
 def clear_existing_data():
-    OrderItemAttributeLink.objects.all().delete()
-    OrderItem.objects.all().delete()
-    OrderItemAttribute.objects.all().delete()
+    Order.objects.all().delete()
     Customer.objects.all().delete()
     Product.objects.all().delete()
     Location.objects.all().delete()
@@ -123,14 +123,14 @@ def create_customers(customers_data: dict) -> dict:
         name, segment = details
         customer_objs.append(
             Customer(
-                customerId=customer_id,
-                customerName=name,
+                customer_id=customer_id,
+                customer_name=name,
                 segment=segment,
             )
         )
 
     Customer.objects.bulk_create(customer_objs, batch_size=500)
-    return {c.customerId: c for c in Customer.objects.all()}
+    return {c.customer_id: c for c in Customer.objects.all()}
 
 
 def create_locations(locations_data: dict) -> dict:
@@ -178,18 +178,31 @@ def create_products(products_data: dict) -> dict:
     return product_map
 
 
-def create_order_items(order_rows: list, customer_map: dict, location_map: dict, product_map: dict) -> int:
-    order_item_objs = []
+def create_orders(order_rows: list, customer_map: dict, location_map: dict):
+    orders = {}
     for row in order_rows:
-        order_item_objs.append(
-            OrderItem(
-                row_id=row["row_id"],
+        # Several CSV rows share one order, so keep only the first
+        orders.setdefault(
+            row["order_id"], 
+            Order(
                 order_id=row["order_id"],
                 order_date=row["order_date"],
                 ship_date=row["ship_date"],
                 ship_mode=row["ship_mode"],
                 customer=customer_map[row["customer_id"]],
                 location=location_map[row["loc_key"]],
+        ))
+        
+    Order.objects.bulk_create(orders.values(), batch_size=500)
+    return {o.order_id: o for o in Order.objects.all()}
+
+def create_order_items(order_rows: list, product_map: dict, order_map: dict) -> int:
+    order_item_objs = []
+    for row in order_rows:
+        order_item_objs.append(
+            OrderItem(
+                row_id=row["row_id"],
+                order=order_map[row["order_id"]],
                 product=product_map[row["prod_key"]],
                 sales=row["sales"],
                 quantity=row["quantity"],
@@ -198,7 +211,7 @@ def create_order_items(order_rows: list, customer_map: dict, location_map: dict,
             )
         )
 
-    OrderItem.objects.bulk_create(order_item_objs, batch_size=500, ignore_conflicts=True)
+    OrderItem.objects.bulk_create(order_item_objs, batch_size=500)
     return len(order_item_objs)
 
 
@@ -211,11 +224,12 @@ def run_import(csv_path: str):
         customer_map = create_customers(customers)
         location_map = create_locations(locations)
         product_map = create_products(products)
-        created_count = create_order_items(order_rows, customer_map, location_map, product_map)
+        order_map = create_orders(order_rows, customer_map, location_map)
+        created_count = create_order_items(order_rows, product_map, order_map)
 
     print(
         f"Imported {created_count} order items "
-        f"({len(customer_map)} customers, {len(location_map)} locations, {len(product_map)} products)."
+        f"({len(customer_map)} customers, {len(location_map)} locations, {len(product_map)} products, {len(order_map)} orders)."
     )
 
 
